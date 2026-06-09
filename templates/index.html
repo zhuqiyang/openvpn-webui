@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenVPN WebUI</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <style>
+    [v-cloak] { display: none; }
+    .tab-active { border-bottom: 2px solid #3b82f6; color: #2563eb; }
+    .btn { padding: 8px 16px; border-radius: 8px; font-weight: 500; transition: all 150ms; font-size: 14px; cursor: pointer; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-blue { background: #2563eb; color: #fff; }
+    .btn-blue:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-red { background: #dc2626; color: #fff; }
+    .btn-red:hover:not(:disabled) { background: #b91c1c; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-green:hover:not(:disabled) { background: #15803d; }
+    .btn-gray { background: #e5e7eb; color: #374151; }
+    .btn-gray:hover:not(:disabled) { background: #d1d5db; }
+    .card { background: #fff; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); border: 1px solid #e5e7eb; padding: 24px; }
+    .badge { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; }
+    .badge-green { background: #dcfce7; color: #166534; }
+    .badge-red { background: #fee2e2; color: #991b1b; }
+    .badge-gray { background: #f3f4f6; color: #4b5563; }
+    .fade-enter-active { transition: opacity 0.4s ease; }
+    .fade-enter-from { opacity: 0; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div id="app" v-cloak>
+    <!-- Header -->
+    <header class="bg-white border-b border-gray-200 shadow-sm">
+      <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <i data-lucide="shield" class="w-7 h-7 text-blue-600"></i>
+          <div>
+            <h1 class="text-xl font-bold text-gray-900">OpenVPN WebUI</h1>
+            <p class="text-xs text-gray-500">VPN Server Manager</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <span :class="['badge', serverRunning ? 'badge-green' : 'badge-red']">
+            <span class="w-2 h-2 rounded-full mr-1.5" :class="serverRunning ? 'bg-green-500 animate-pulse' : 'bg-red-400'"></span>
+            {{ serverRunning ? '运行中' : '已停止' }}
+          </span>
+          <button @click="logout" class="btn btn-gray text-xs py-1.5">退出</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tab Navigation -->
+    <nav class="bg-white border-b border-gray-200">
+      <div class="max-w-6xl mx-auto px-4 flex gap-0">
+        <button v-for="t in tabs" :key="t.id" @click="activeTab = t.id"
+          :class="['px-5 py-3 text-sm font-medium transition-colors', activeTab === t.id ? 'tab-active' : 'text-gray-500 hover:text-gray-700']">
+          <i :data-lucide="t.icon" class="w-4 h-4 inline mr-1.5"></i>{{ t.label }}
+        </button>
+      </div>
+    </nav>
+
+    <!-- Content -->
+    <main class="max-w-6xl mx-auto px-4 py-6">
+      <!-- Loading state -->
+      <div v-if="pageLoading" class="flex items-center justify-center py-20">
+        <div class="text-center">
+          <div class="animate-spin w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-3"></div>
+          <p class="text-gray-500 text-sm">加载中...</p>
+        </div>
+      </div>
+
+      <div v-if="!pageLoading">
+
+      <!-- ===== Dashboard Tab ===== -->
+      <div v-if="activeTab === 'dashboard'">
+        <!-- Stats Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <div class="card">
+            <div class="flex items-center gap-3"><i data-lucide="users" class="w-5 h-5 text-blue-500"></i><span class="text-sm text-gray-500">在线客户端</span></div>
+            <p class="text-2xl font-bold mt-2">{{ statusData.total_connected || 0 }}</p>
+          </div>
+          <div class="card">
+            <div class="flex items-center gap-3"><i data-lucide="clock" class="w-5 h-5 text-green-500"></i><span class="text-sm text-gray-500">运行时长</span></div>
+            <p class="text-2xl font-bold mt-2">{{ statusData.uptime || '—' }}</p>
+          </div>
+          <div class="card">
+            <div class="flex items-center gap-3"><i data-lucide="hard-drive" class="w-5 h-5 text-purple-500"></i><span class="text-sm text-gray-500">总流量 IN</span></div>
+            <p class="text-2xl font-bold mt-2">{{ formatBytes(totalBytesIn) }}</p>
+          </div>
+          <div class="card">
+            <div class="flex items-center gap-3"><i data-lucide="upload" class="w-5 h-5 text-orange-500"></i><span class="text-sm text-gray-500">总流量 OUT</span></div>
+            <p class="text-2xl font-bold mt-2">{{ formatBytes(totalBytesOut) }}</p>
+          </div>
+        </div>
+
+        <!-- Server Controls -->
+        <div class="card mb-6">
+          <h2 class="text-lg font-semibold mb-3">服务器控制</h2>
+          <div class="flex gap-3">
+            <button v-if="!serverRunning" @click="serverAction('start')" :disabled="loading" class="btn btn-green">⏻ 启动</button>
+            <button v-if="serverRunning" @click="serverAction('stop')" :disabled="loading" class="btn btn-red">⏹ 停止</button>
+            <button v-if="serverRunning" @click="serverAction('restart')" :disabled="loading" class="btn btn-blue">↺ 重启</button>
+            <span v-if="loading" class="text-sm text-gray-400 self-center">执行中...</span>
+          </div>
+        </div>
+
+        <!-- Connected Clients -->
+        <div class="card">
+          <h2 class="text-lg font-semibold mb-3">已连接客户端</h2>
+          <table class="w-full text-sm" v-if="connectedClients.length > 0">
+            <thead><tr class="text-left text-gray-500 border-b">
+              <th class="pb-2">名称</th><th class="pb-2">虚拟 IP</th><th class="pb-2">真实 IP</th><th class="pb-2">流量 IN</th><th class="pb-2">流量 OUT</th><th class="pb-2">连接时间</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="c in connectedClients" :key="c.name" class="border-b last:border-0">
+                <td class="py-2 font-medium">{{ c.name }}</td>
+                <td class="py-2 font-mono text-blue-600">{{ c.virtual_ip }}</td>
+                <td class="py-2 font-mono text-gray-500">{{ c.real_ip }}</td>
+                <td class="py-2">{{ formatBytes(c.bytes_in) }}</td>
+                <td class="py-2">{{ formatBytes(c.bytes_out) }}</td>
+                <td class="py-2 text-gray-500">{{ c.connected_since }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="text-gray-400 text-sm">暂无客户端连接</p>
+        </div>
+      </div>
+
+      <!-- ===== Clients Tab ===== -->
+      <div v-if="activeTab === 'clients'">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-semibold">客户端管理 ({{ clients.length }})</h2>
+          <div class="flex gap-2">
+            <input v-model="newClientName" @keyup.enter="createClient" placeholder="客户端名称"
+              class="px-3 py-2 border rounded-lg text-sm w-48 focus:outline-none focus:ring-2 focus:ring-blue-300">
+            <button @click="createClient" :disabled="loading" class="btn btn-blue">+ 创建</button>
+          </div>
+        </div>
+        <div v-if="msg" :class="['text-sm mb-3 px-3 py-2 rounded', msgType === 'ok' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700']">{{ msg }}</div>
+
+        <div class="card overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead><tr class="text-left text-gray-500 border-b">
+              <th class="pb-2">名称</th><th class="pb-2">状态</th><th class="pb-2">虚拟 IP</th><th class="pb-2">凭证状态</th><th class="pb-2">操作</th>
+            </tr></thead>
+            <tbody>
+              <tr v-if="clients.length === 0"><td colspan="5" class="py-6 text-center text-gray-400">暂无客户端</td></tr>
+              <tr v-for="c in clients" :key="c.name" class="border-b last:border-0">
+                <td class="py-2 font-medium">{{ c.name }}</td>
+                <td class="py-2">
+                  <span :class="['badge', c.status === 'online' ? 'badge-green' : (c.status === 'revoked' ? 'badge-red' : 'badge-gray')]">
+                    {{ c.status === 'online' ? '在线' : (c.status === 'revoked' ? '已吊销' : '离线') }}
+                  </span>
+                </td>
+                <td class="py-2 font-mono text-sm">{{ c.virtual_ip || '—' }}</td>
+                <td class="py-2 text-xs text-gray-500">{{ c.cert_status || '—' }}</td>
+                <td class="py-2">
+                  <div class="flex gap-2">
+                    <button v-if="c.has_ovpn" @click="downloadClient(c.name)" class="btn btn-gray text-xs py-1">下载配置</button>
+                    <button v-if="c.status !== 'revoked'" @click="revokeClient(c.name)" class="btn btn-red text-xs py-1">吊销</button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ===== Logs Tab ===== -->
+      <div v-if="activeTab === 'logs'">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-semibold">服务器日志</h2>
+          <button @click="fetchLogs" :disabled="loading" class="btn btn-gray text-sm">🔄 刷新</button>
+        </div>
+        <div class="card">
+          <pre class="text-xs font-mono text-gray-700 max-h-96 overflow-y-auto whitespace-pre-wrap">{{ logs.join('\n') || '暂无日志' }}</pre>
+        </div>
+      </div>
+
+      <!-- ===== Config Tab ===== -->
+      <div v-if="activeTab === 'config'">
+        <h2 class="text-lg font-semibold mb-4">服务器配置</h2>
+        <div class="card">
+          <pre class="text-sm font-mono text-gray-700 whitespace-pre-wrap">{{ configText || '加载中...' }}</pre>
+        </div>
+      </div>
+      </div><!-- end !pageLoading -->
+
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
