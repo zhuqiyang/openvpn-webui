@@ -1,0 +1,22 @@
+# Generated client configs (contain private keys)
+clients/*.ovpn
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Systemd override (contains passwords)
+*.conf
+/etc/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Server IP cache
+server_ip.txt
